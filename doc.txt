@@ -1,0 +1,131 @@
+Jetpack Game Protocol and Map Format
+                                   RFC XXXX
+                             April 20, 2025
+
+Status of This Memo
+This memo specifies the application-level protocol and map file format
+for the Jetpack Game project.  It is intended for students implementing
+the jetpack_client and jetpack_server binaries in C or C++.
+
+Abstract
+   The Jetpack Game is a two-player networked game inspired by Jetpack
+   Joyride.  This document defines:
+
+     o  The TCP-based protocol for client–server communications
+     o  The on-wire packet formats, including debug extensions
+     o  The format of map files as consumed by the server
+     o  The semantics of game start, player movement, scoring, and end-
+        of-game conditions
+
+Table of Contents
+   1.  Introduction...........................................   2
+   2.  Protocol Overview.....................................   2
+   3.  Packet Formats........................................   3
+       3.1  CONNECT..........................................   3
+       3.2  WELCOME..........................................   3
+       3.3  MOVE.............................................   4
+       3.4  UPDATE...........................................   4
+       3.5  END..............................................   5
+   4.  Map File Format......................................   6
+       4.1  ASCII Grid......................................   6
+       4.2  Element Encoding.................................   6
+   5.  Gameplay Semantics...................................   7
+   6.  Debug Mode...........................................   8
+   7.  Security Considerations..............................   8
+   8.  References...........................................   9
+
+1.  Introduction
+   The Jetpack Game features two players navigating a scrolling map.
+   Clients send movement commands; the server maintains authoritative game
+   state, including collision detection and scoring.  All packets use
+   TCP.  Clients must not trust local physics or collision: only the
+   server may declare a player dead or award points.
+
+2.  Protocol Overview
+   A TCP session proceeds as follows:
+
+   1.  Client opens TCP connection to server at <ip>:<port>.
+   2.  (Optional) Client sends CONNECT packet with player identifier.
+   3.  Server sends WELCOME and (upon second client) MAP_DATA.
+   4.  Clients exchange MOVE packets as players navigate the map.
+   5.  Server sends UPDATE packets reflecting positions and scores.
+   6.  Upon death or goal, server sends END packet and closes.
+
+   All strings are UTF-8; multi-byte fields use network byte order.
+
+3.  Packet Formats
+
+   Every packet begins with a 1-byte type field, followed by a 2-byte
+   length (excluding header), then payload.
+
+   +--------+--------+------------------+
+   | Type   | Length | Payload          |
+   +--------+--------+------------------+
+
+3.1  CONNECT
+   Type = 0x01
+   Length = N
+   Payload = ASCII player name (1..N bytes)
+
+3.2  WELCOME
+   Type = 0x02
+   Length = 0
+   Payload = none
+
+   Sent once per client.  After two WELCOMEs, server sends MAP_DATA.
+
+3.3  MOVE
+   Type = 0x03
+   Length = 5
+   Payload = <dir><x><y>
+     dir: 1 byte ('U','D','L','R')
+     x,y: 2 bytes each (unsigned 16-bit coordinates)
+
+3.4  UPDATE
+   Type = 0x04
+   Length = variable
+   Payload = sequence of:<player_id><x><y><score>
+     player_id: 1 byte
+     x,y: 2 bytes each
+     score: 2 bytes
+
+3.5  END
+   Type = 0x05
+   Length = 1
+   Payload = <result>
+     result: 1 byte (0=draw,1=player1 wins,2=player2 wins)
+
+4.  Map File Format
+
+4.1  ASCII Grid
+   The map is an ASCII text file of fixed width.  Each row corresponds to
+   a horizontal slice.  Rows may be of variable length but clients only
+   rely on server bounds.
+
+4.2  Element Encoding
+   '_' : empty space
+   'c' : coin
+   'e' : electric barrier
+   other: reserved (ignored)
+
+5.  Gameplay Semantics
+   - Server delays game start until two clients CONNECT.
+   - MOVE commands outside map bounds are clamped.
+   - Upon MOVE into 'c', server increments that player’s score.  Coins
+     persist for other players until game end.
+   - Upon MOVE into 'e', server marks that player dead and sends END.
+   - When both reach map end or one dies, server sends END.
+
+6.  Debug Mode
+   When invoked with -d, both client and server print each packet send/
+   receive to stdout in hex format, prefixed by [DEBUG].
+
+7.  Security Considerations
+   Clients must not assume the server honors invalid sequence numbers or
+   malformed payloads.  Servers must validate length fields and close
+   connections on error.
+
+8.  References
+   [RFC7322] Rose, M., "Formatting...", May 2014.
+   [halfbrick] Halfbrick Studios, "Jetpack Joyride", 2011.
+
